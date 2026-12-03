@@ -11,6 +11,8 @@ import sqlite3
 
 from flask import current_app, g
 
+from .engine import CURRENT_RULE, LEGACY
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS athlete (
     id   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -26,7 +28,9 @@ CREATE TABLE IF NOT EXISTS attempt (
     seq        INTEGER PRIMARY KEY AUTOINCREMENT,
     athlete_id INTEGER NOT NULL REFERENCES athlete(id),
     height_id  INTEGER NOT NULL REFERENCES height(id),
-    result     TEXT NOT NULL CHECK (result IN ('clear', 'fail', 'pass'))
+    result     TEXT NOT NULL CHECK (result IN ('clear', 'fail', 'pass')),
+    rules      TEXT NOT NULL DEFAULT 'rotation'
+                   CHECK (rules IN ('legacy', 'rotation'))
 );
 """
 
@@ -57,6 +61,24 @@ def init_db(app):
     with app.app_context():
         db = get_db()
         db.executescript(SCHEMA)
+        _migrate(db)
+
+
+def _migrate(db):
+    """旧库迁移：老版本的 attempt 表没有 rules 列。
+
+    升级前录入的试跳流水一律标记为旧规则（legacy），
+    之后新录入的笔走轮转新规则（rotation）。
+    """
+    cols = {r["name"] for r in db.execute("PRAGMA table_info(attempt)")}
+    if "rules" in cols:
+        return
+    db.execute(
+        "ALTER TABLE attempt ADD COLUMN rules TEXT NOT NULL "
+        "DEFAULT 'rotation' CHECK (rules IN ('legacy', 'rotation'))"
+    )
+    # 升级前的全部流水按旧规则原样核对
+    db.execute("UPDATE attempt SET rules = ?", (LEGACY,))
 
 
 def begin_immediate():
@@ -78,9 +100,18 @@ def load_attempts(db):
     return [
         dict(r)
         for r in db.execute(
-            "SELECT seq, athlete_id, height_id, result FROM attempt ORDER BY seq"
+            "SELECT seq, athlete_id, height_id, result, rules "
+            "FROM attempt ORDER BY seq"
         )
     ]
+
+
+def insert_attempt(db, athlete_id, height_id, result, rules=CURRENT_RULE):
+    db.execute(
+        "INSERT INTO attempt(athlete_id, height_id, result, rules) "
+        "VALUES (?, ?, ?, ?)",
+        (athlete_id, height_id, result, rules),
+    )
 
 
 def replace_roster(db, names, height_values):

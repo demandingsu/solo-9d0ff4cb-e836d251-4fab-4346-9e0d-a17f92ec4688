@@ -26,7 +26,7 @@ from flask import (
 )
 
 from . import db as dbmod
-from .engine import RESULT_LABELS, RESULTS, EngineError, replay
+from .engine import CURRENT_RULE, RESULT_LABELS, RULE_LABELS, RESULTS, EngineError, replay
 
 
 def create_app(database=None):
@@ -76,7 +76,9 @@ def create_app(database=None):
     @app.route("/")
     def index():
         st = build_state()
-        return render_template("index.html", st=st, labels=RESULT_LABELS)
+        return render_template(
+            "index.html", st=st, labels=RESULT_LABELS, rule_labels=RULE_LABELS
+        )
 
     @app.route("/setup", methods=["GET", "POST"])
     def setup():
@@ -131,10 +133,8 @@ def create_app(database=None):
                 db.execute("ROLLBACK")
                 flash(conflict, "error")
                 return redirect(url_for("index"))
-            db.execute(
-                "INSERT INTO attempt(athlete_id, height_id, result) VALUES (?, ?, ?)",
-                (aid, hid, result),
-            )
+            # 修复后新录入的每一笔都按轮转新规则叫号与核对
+            dbmod.insert_attempt(db, aid, hid, result, CURRENT_RULE)
             db.execute("COMMIT")
         except Exception:
             _safe_rollback(db)
@@ -165,7 +165,9 @@ def create_app(database=None):
                 flash("新结果与原记录相同，无需改判", "error")
                 return redirect(url_for("index"))
 
-            # 从被改判那笔起重放，找第一条与现存记录不符的叫号
+            # 从被改判那笔起重放，找第一条与现存记录不符的叫号。
+            # 改判只换结果、不换该笔录入时适用的规则版本：
+            # 旧流水按旧规则重算，新流水按轮转新规则重算。
             prefix = [a for a in state["attempts"] if a["seq"] < seq]
             later = [a for a in state["attempts"] if a["seq"] > seq]
             trial = prefix + [
@@ -174,6 +176,7 @@ def create_app(database=None):
                     "athlete_id": target["athlete_id"],
                     "height_id": target["height_id"],
                     "result": new_result,
+                    "rules": target.get("rules", CURRENT_RULE),
                 }
             ]
             conflict = _first_conflict(
@@ -302,6 +305,7 @@ def create_app(database=None):
                     "athlete_id": old["athlete_id"],
                     "height_id": old["height_id"],
                     "result": old["result"],
+                    "rules": old.get("rules", CURRENT_RULE),
                 }
             ]
             rep = replay(athletes, heights, trial)

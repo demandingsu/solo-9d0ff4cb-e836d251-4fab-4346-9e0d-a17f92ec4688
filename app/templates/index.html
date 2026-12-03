@@ -70,13 +70,13 @@
         {% endfor %}
       </tbody>
     </table>
-    <p class="muted">规则：过杆/免跳结束本高度试跳；仅过杆清零连续失败；三连败淘汰；当前高度无人待跳才升杆。</p>
+    <p class="muted">规则：同一高度从上一笔试跳的选手往后轮转（跳过已结束本高度或已淘汰者，到末尾回到开头），升杆从名单开头叫；过杆/免跳结束本高度试跳；仅过杆清零连续失败；三连败淘汰；当前高度无人待跳才升杆。流水中标“旧规”的升级前记录按旧规则核对。</p>
   </div>
 
   <div class="card">
     <h2>试跳流水</h2>
     <table>
-      <thead><tr><th>笔号</th><th>选手</th><th>高度</th><th>结果</th></tr></thead>
+      <thead><tr><th>笔号</th><th>选手</th><th>高度</th><th>结果</th><th>适用规则</th></tr></thead>
       <tbody>
       {% for att in st.attempts|reverse %}
         <tr>
@@ -84,9 +84,10 @@
           <td>{{ st.a_map[att.athlete_id].name }}</td>
           <td>{{ st.h_map[att.height_id].value }}</td>
           <td><span class="tag tag-{{ att.result }}">{{ labels[att.result] }}</span></td>
+          <td><span class="muted">{{ rule_labels[att.rules] }}</span></td>
         </tr>
       {% else %}
-        <tr><td colspan="4" class="muted">暂无记录</td></tr>
+        <tr><td colspan="5" class="muted">暂无记录</td></tr>
       {% endfor %}
       </tbody>
     </table>
